@@ -1,54 +1,47 @@
 # AppSec-Lite
 
-**AppSec-Lite** is a lightweight, two-stage contextual Machine Learning Web Application Firewall (WAF) reverse proxy written in Python, inspired by the core detection architecture of [open-appsec](https://www.openappsec.io/).
+AppSec-Lite is a Python HTTP reverse proxy firewall modeled on the core security design of [open-appsec](https://www.openappsec.io/). It combines request rate limiting, scanner filtering, payload decoding, a GPU-trained Hugging Face classifier, and a per-URL anomaly model to block OWASP Top 10 web attacks while keeping false alarms low.
 
-Unlike traditional signature-based WAFs that rely on static regular expressions (`regex`), AppSec-Lite combines global supervised attack-indicator scoring with per-endpoint behavioral profiling to detect obfuscated SQL Injection (SQLi) and Cross-Site Scripting (XSS) payloads while minimizing false positives on legitimate traffic.
+## Four-layer inspection pipeline
 
----
+1. `src/gatekeeper.py` enforces per-IP rate limits (stopping brute-force floods under OWASP A07) and blocks known scanner headers such as `sqlmap`, `nikto`, and `dirbuster`.
+2. `src/normalizer.py` unwraps URL encoding, HTML entities, Base64 tokens, and JSON fields into plain text.
+3. `src/stage1_gpu.py` fine-tunes a compact Hugging Face transformer (`MiniLM` in PyTorch CUDA) on a multi-attack OWASP dataset (SQLi, XSS, command injection, path traversal, SSRF, XXE, and Log4Shell) to output an attack score from `0.0` to `1.0`.
+4. `src/stage2_context.py` uses `IsolationForest` (`scikit-learn`) to learn normal input length and symbol behavior per URL, checking borderline scores so normal user comments and searches are not blocked.
 
-## How It Works
+Allowed `GET` and `POST` requests are forwarded to the target web application (such as DVWA) through `src/proxy_server.py`.
 
-1. **Deep Payload Normalizer (`src/normalizer.py`):** Recursively decodes URL-encoding, HTML entities, Base64 tokens, and nested JSON/query parameters before inspection.
-2. **Stage 1 — Supervised Indicator Model (`src/stage1_supervised.py`):** Extracts character-level 3–5 n-grams (`TF-IDF`) and scores incoming inputs with a trained supervised ML classifier (`0.0` to `1.0` attack probability).
-   - Clear benign traffic (`< low_threshold`) is allowed immediately.
-   - High-confidence attacks (`>= high_threshold`) are blocked immediately (`HTTP 403`).
-3. **Stage 2 — Contextual Endpoint Profiler (`src/stage2_profiler.py`):** Requests falling in the ambiguous middle range are checked against an unsupervised behavioral profile learned for that specific `URL + parameter` (length, Shannon entropy, and syntax/operator character ratios) to suppress false positives or confirm anomalies.
-4. **Reverse Proxy (`src/proxy_server.py`):** Sits inline in front of an upstream web application (such as DVWA) to inspect `GET` and `POST` requests in real time.
-
----
-
-## Project Structure
+## Folder layout
 
 ```text
 AppSec-Lite/
-├── data/                   # Training & benchmark CSV datasets
-├── models/                 # Saved trained Stage-1 & Stage-2 model artifacts
+├── data/                   # Compact OWASP payload and URL baseline CSVs
+├── models/                 # Saved Stage 1 (MiniLM) and Stage 2 (IsolationForest) models
 ├── src/
-│   ├── normalizer.py       # Recursive URL, HTML, Base64 & JSON payload decoder
-│   ├── stage1_supervised.py# Character n-gram TF-IDF + supervised ML classifier
-│   ├── stage2_profiler.py  # Unsupervised per-endpoint anomaly profiler
-│   ├── waf_engines.py      # Regex baseline, Stage-1-only, & 2-stage engines
-│   └── proxy_server.py     # Live HTTP reverse proxy server
+│   ├── gatekeeper.py       # IP rate limiting and scanner header filter
+│   ├── normalizer.py       # URL, HTML, Base64, and JSON decoding
+│   ├── stage1_gpu.py       # Hugging Face GPU payload classifier
+│   ├── stage2_context.py   # Per-URL IsolationForest profiler
+│   └── proxy_server.py     # Local HTTP reverse proxy
 └── README.md
 ```
 
----
+## Running the project
 
-## Usage
+Test the payload decoder:
 
-*(Commands will be enabled step-by-step as each module in `src/` is implemented.)*
-
-### Test Payload Normalization (Step 1)
 ```bash
 python src/normalizer.py
 ```
 
-### Train Models & Run Benchmark Suite
+Train the models and run the evaluation against the static regex baseline:
+
 ```bash
 python train_and_evaluate.py
 ```
 
-### Start Live Reverse Proxy (e.g., in front of DVWA)
+Start the live reverse proxy in front of DVWA:
+
 ```bash
 python -m src.proxy_server --target http://127.0.0.1:80 --port 8088
 ```
