@@ -53,11 +53,3 @@ def extract_json_fields(json_text: str) -> list[tuple[str, str]]:
         clean_value = normalize_value(raw_value)
         cleaned_fields.append((field_name, clean_value))
     return cleaned_fields
-
-
-
-
-if __name__ == "__main__":
-    sample_json = '{"author": "test_user", "comment": "%3Cscript%3Ealert(1)%3C/script%3E"}'
-    print(extract_json_fields(sample_json))
-
