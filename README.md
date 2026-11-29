@@ -1,4 +1,4 @@
-# AppSec-Lite
+# AppSec Lite
 
 AppSec-Lite is a Python HTTP reverse proxy firewall modeled on the core security design of [open-appsec](https://www.openappsec.io/). It combines request rate limiting, scanner filtering, payload decoding, a GPU-trained Hugging Face classifier, and a per-URL anomaly model to block OWASP Top 10 web attacks while keeping false alarms low.
 
