@@ -1,10 +1,13 @@
 import csv
+from pathlib import Path
 
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PRETRAINED_MODEL_NAME = "microsoft/MiniLM-L12-H384-uncased"
-SAVED_MODEL_DIR = "models/stage1_minilm"
+SAVED_MODEL_DIR = str(PROJECT_ROOT / "models" / "stage1_minilm")
+DEFAULT_TRAIN_CSV = str(PROJECT_ROOT / "data" / "training_data.csv")
 
 
 def load_base_model():
@@ -63,7 +66,7 @@ def load_csv_data(csv_path: str) -> tuple[list[str], list[int]]:
 
 
 def train_stage1(
-    csv_path: str = "data/training_data.csv",
+    csv_path: str = DEFAULT_TRAIN_CSV,
     epochs: int = 3,
     batch_size: int = 16,
     learning_rate: float = 3e-5,

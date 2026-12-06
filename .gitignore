@@ -5,4 +5,8 @@ venv/
 .env
 .DS_Store
 Thumbs.db
+*.docx
+data/
+models/
+logs/
 

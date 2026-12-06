@@ -6,8 +6,9 @@ import joblib
 from sklearn.ensemble import IsolationForest
 
 # Symbols often used in SQL, HTML, or shell attacks (hyphens excluded for normal dates/words).
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SYNTAX_SYMBOLS = set("'\"<>()={}[]$;|&/\\")
-SAVED_PROFILE_PATH = "models/stage2_context.joblib"
+SAVED_PROFILE_PATH = str(PROJECT_ROOT / "models" / "stage2_context.joblib")
 LOW_RISK_THRESHOLD = 0.28
 HIGH_RISK_THRESHOLD = 0.86
 

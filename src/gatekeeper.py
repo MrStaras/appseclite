@@ -2,7 +2,8 @@ import re
 import time
 from pathlib import Path
 
-SCANNERS_FILE_PATH = "rules/913100.ra"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SCANNERS_FILE_PATH = str(PROJECT_ROOT / "rules" / "913100.ra")
 REQUEST_HISTORY = {}
 
 
@@ -31,14 +32,22 @@ def load_scanner_patterns(file_path: str = SCANNERS_FILE_PATH) -> list[re.Patter
 BLOCKED_SCANNERS = load_scanner_patterns()
 
 
+def find_matched_scanner(user_agent: str) -> str | None:
+    """
+    Returns the matching OWASP CRS scanner pattern string if User-Agent matches,
+    or None if no scanner pattern matched.
+    """
+    for scanner_pattern in BLOCKED_SCANNERS:
+        if scanner_pattern.search(user_agent):
+            return scanner_pattern.pattern
+    return None
+
+
 def is_scanner_bot(user_agent: str) -> bool:
     """
     Returns True if the HTTP User-Agent header matches any known scanner pattern.
     """
-    for scanner_pattern in BLOCKED_SCANNERS:
-        if scanner_pattern.search(user_agent):
-            return True
-    return False
+    return find_matched_scanner(user_agent) is not None
 
 
 def is_rate_limited(
