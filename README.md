@@ -26,7 +26,7 @@ AppSec-Lite/
 │   ├── stage1_gpu.py       # Hugging Face GPU payload classifier
 │   ├── stage2_context.py   # Per-URL IsolationForest profiler
 │   ├── proxy_server.py     # Local HTTP reverse proxy
-│   └── benchmark.py        # Benchmark comparing static regex, Stage 1, and full AppSec Lite
+│   └── benchmark.py        # Benchmark comparing OWASP CRS PL1, Stage 1, and full AppSec Lite
 └── README.md
 ```
 

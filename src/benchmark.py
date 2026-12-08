@@ -1,9 +1,10 @@
 import csv
-import re
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
+import regex
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -23,17 +24,10 @@ from src.stage2_context import decide_final_action, fit_url_profiles
 
 TRAIN_CSV_PATH = PROJECT_ROOT / "data" / "training_data.csv"
 TEST_CSV_PATH = PROJECT_ROOT / "data" / "test_data.csv"
+CRS_RULES_DIR = PROJECT_ROOT / "data" / "crs_rules"
 
-# Baseline static regex signatures representing a traditional rule-based WAF.
-STATIC_WAF_PATTERNS = [
-    re.compile(r"\b(union\s+select|select\s+.+\s+from|drop\s+table)\b", re.I),
-    re.compile(r"('|\")\s*(or|and)\s*['\"]?\d+['\"]?\s*=\s*['\"]?\d+", re.I),
-    re.compile(r"(--|#|/\*|\*/|;\s*drop\b)", re.I),
-    re.compile(r"(<script\b|javascript:|onerror\s*=|onload\s*=)", re.I),
-    re.compile(r"(\.\./|\.\.\\|/etc/passwd|boot\.ini)", re.I),
-    re.compile(r"(;\s*(ls|cat|id|whoami|bash|sh)\b|\|\s*(cat|id|sh)\b)", re.I),
-    re.compile(r"(\$\{jndi:|<!entity\b|\(\)\s*\{)", re.I),
-]
+# Extracts the ModSecurity "@rx <pattern>" value from OWASP CRS .conf lines.
+RX_LINE_PATTERN = regex.compile(r'"@rx\s+((?:[^"\\]|\\.)+)"')
 
 
 def load_rows(csv_path: Path) -> list[tuple[str, int]]:
@@ -42,9 +36,49 @@ def load_rows(csv_path: Path) -> list[tuple[str, int]]:
         return [(row["text"], int(row["label"])) for row in csv.DictReader(csv_file)]
 
 
-def predict_static_regex(text: str) -> int:
-    """Returns 1 if any static WAF regex matches text, otherwise 0."""
-    return 1 if any(pattern.search(text) for pattern in STATIC_WAF_PATTERNS) else 0
+def load_crs_pl1_patterns(rules_dir: Path = CRS_RULES_DIR) -> list[regex.Pattern]:
+    """
+    Loads Paranoia Level 1 (default production) @rx patterns from official
+    OWASP CRS v4.31.0 .conf files placed inside data/crs_rules/.
+    """
+    conf_files = sorted(rules_dir.glob("REQUEST-*.conf"))
+    if not conf_files:
+        raise FileNotFoundError(
+            f"No OWASP CRS .conf files found in {rules_dir}. Download them first."
+        )
+
+    compiled_patterns = []
+    for conf_path in conf_files:
+        with open(conf_path, encoding="utf-8") as rule_file:
+            for raw_line in rule_file:
+                # Stop at the PL2 gate so only default Paranoia Level 1 rules load.
+                if '"@lt 2"' in raw_line:
+                    break
+                match = RX_LINE_PATTERN.search(raw_line)
+                if not match:
+                    continue
+                pattern_text = match.group(1).replace('\\"', '"')
+                try:
+                    compiled_patterns.append(regex.compile(pattern_text))
+                except regex.error:
+                    continue
+
+    return compiled_patterns
+
+
+def predict_owasp_crs(text: str, crs_patterns: list[regex.Pattern]) -> int:
+    """
+    Returns 1 if any OWASP CRS PL1 regex matches URL-decoded text, else 0.
+    Uses a 50 ms per-regex timeout to prevent catastrophic backtracking (ReDoS).
+    """
+    decoded_text = urllib.parse.unquote_plus(text)
+    for pattern in crs_patterns:
+        try:
+            if pattern.search(decoded_text, timeout=0.05):
+                return 1
+        except TimeoutError:
+            continue
+    return 0
 
 
 def print_metrics(
@@ -66,7 +100,8 @@ def print_metrics(
 
 
 def run_benchmark() -> None:
-    """Compares Static Regex, Stage 1 Only, and Full AppSec Lite on test_data.csv."""
+    """Compares OWASP CRS PL1, Stage 1 Only, and Full AppSec Lite on test_data.csv."""
+    crs_patterns = load_crs_pl1_patterns()
     tokenizer, model, compute_device = load_trained_model()
     train_rows = load_rows(TRAIN_CSV_PATH)
     test_rows = load_rows(TEST_CSV_PATH)
@@ -75,11 +110,15 @@ def run_benchmark() -> None:
     benign_train = [normalize_value(text) for text, label in train_rows if label == 0]
     url_profiles = fit_url_profiles({("/api", "input"): benign_train})
     true_labels = [label for text, label in test_rows]
-    print(f"\n=== Unseen OWASP Test Split ({len(test_rows)} rows) ===")
+
+    print(
+        f"\n=== Unseen OWASP Test Split ({len(test_rows)} rows | "
+        f"{len(crs_patterns)} OWASP CRS v4.31.0 PL1 @rx rules) ==="
+    )
 
     start = time.perf_counter()
-    regex_preds = [predict_static_regex(text) for text, label in test_rows]
-    print_metrics("Static Regex", true_labels, regex_preds, time.perf_counter() - start)
+    crs_preds = [predict_owasp_crs(text, crs_patterns) for text, label in test_rows]
+    print_metrics("OWASP CRS PL1", true_labels, crs_preds, time.perf_counter() - start)
 
     start = time.perf_counter()
     clean_texts = [normalize_value(text) for text, label in test_rows]
