@@ -1,0 +1,7 @@
+fastapi
+httpx
+joblib
+regex
+scikit-learn
+transformers
+uvicorn
